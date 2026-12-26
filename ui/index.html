@@ -15,7 +15,8 @@
   <footer id="credit">
     <span>Engine: <a href="https://github.com/WyattBlue/auto-editor" target="_blank" rel="noopener">auto-editor</a> <span id="ver"></span></span>
     <span>By <a href="https://github.com/WyattBlue" target="_blank" rel="noopener">WyattBlue</a> and contributors</span>
-    <span>This interface is unofficial.</span>
+    <span>Unofficial interface <span id="appver"></span></span>
+    <a id="newer" href="https://github.com/baranoden/auto-editor-ui/releases/latest" target="_blank" rel="noopener" hidden></a>
   </footer>
 </aside>
 
@@ -152,6 +153,7 @@
 <label class="check" id="mixrow"><input type="checkbox" name="mix"> Mix audio tracks together</label>
 <div class="field"><span>License</span><div class="dir"><button type="button" id="license" class="btn ell"></button><button type="button" id="licenseclear" class="link" hidden>Remove</button></div></div>
 <label class="field"><span>Extra options</span><input type="text" name="extra" spellcheck="false" placeholder="--no-faststart"></label>
+<label class="check"><input type="checkbox" name="updates"> Look for a new version when the app opens</label>
 <button type="button" id="clearcache" class="link">Clear analysis cache</button></details>
 <details><summary>Terminal command</summary><pre id="command"></pre><button type="button" id="copy" class="link">Copy command</button></details>
 </fieldset></div>

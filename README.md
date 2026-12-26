@@ -13,13 +13,14 @@ Download `Auto-Editor-UI.exe` from this repository's Releases page and open it. 
 - Windows may say it protected your PC, because the file isn't signed. Choose **More info**, then **Run anyway**.
 - On first use it downloads auto-editor (44 MB) from [its author's release page](https://github.com/WyattBlue/auto-editor/releases) and checks it.
 - You can drop a video on the file to open it. Closing the window stops the program.
-- To update, replace the file with a newer one. auto-editor, speech models and settings live in `%LOCALAPPDATA%\Auto-Editor UI`; delete that folder too if you stop using the app.
+- When it opens, it asks GitHub whether there is a newer version. Turn that off under Output > Advanced.
+- To update, replace the file with a newer one. auto-editor, speech models, your edits and settings live in `%LOCALAPPDATA%\Auto-Editor UI`; delete that folder too if you stop using the app.
 
 ## Using it
 
 **Cut the silences.** Add a video and the timeline shows what stays (yellow) and what goes (dark). Set how loud counts as speech with *Sound threshold*, then press Play to watch it with the cuts applied.
 
-**Correct it by hand.** Drag over a range to cut it, keep it or give it an effect. Double-click a section to flip it.
+**Correct it by hand.** Drag over a range to cut it, keep it or give it an effect. Double-click a section to flip it. Your edits are saved as you go and come back when you open the same video again, even if you renamed or moved it.
 
 ![A range selected on the timeline, with a menu offering Cut, Keep, Effect and Back to automatic.](docs/select.png)
 
@@ -39,7 +40,7 @@ All cutting, analysis, effects, transitions, transcription and exporting is done
 
 ## Running from source
 
-Double-click `Auto-Editor UI.bat`, or drop a video on it. You need Python 3.9+ and no other packages. `packaging/build.ps1` builds the `.exe`. Pushing a tag such as `v1.0.0`, matching `VERSION` in `app.py`, builds it on GitHub and prepares a draft release.
+Double-click `Auto-Editor UI.bat`, or drop a video on it. You need Python 3.9+ and no other packages. `python -m unittest discover tests` runs the tests, and `packaging/build.ps1` builds the `.exe`. Pushing a tag such as `v1.0.0`, matching `VERSION` in `app.py`, builds it on GitHub and prepares a draft release.
 
 ## Where each skill lives
 

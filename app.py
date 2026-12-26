@@ -29,12 +29,14 @@ from wordfit import fit_words, speech_threshold, trim_cues
 
 ROOT = Path(__file__).resolve().parent
 UI = ROOT / "ui"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
+LATEST = "https://api.github.com/repos/baranoden/auto-editor-ui/releases/latest"
 FROZEN = getattr(sys, "frozen", False)  # running as the released .exe, as opposed to app.py
 # The .exe keeps what it saves and downloads in the user's own folder, so replacing it with a newer one is safe
 DATA = Path(os.environ.get("AUTO_EDITOR_UI_DATA")
             or (Path(os.environ["LOCALAPPDATA"]) / "Auto-Editor UI" if FROZEN else ROOT))
 SETTINGS = DATA / "settings.json"
+EDITS = DATA / "edits"  # cuts and effects made by hand, one file per video
 TOKEN = secrets.token_urlsafe(24)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 CUT = 99999.0
@@ -145,6 +147,36 @@ files = {}
 files_lock = threading.Lock()
 
 
+def edits_file(path):
+    """Named after the video's content, so edits survive moving or renaming the video."""
+    size = path.stat().st_size
+    digest = hashlib.sha256(str(size).encode())
+    with open(path, "rb") as fh:
+        digest.update(fh.read(1 << 16))
+        fh.seek(max(0, size - (1 << 16)))
+        digest.update(fh.read())
+    return EDITS / f"{digest.hexdigest()[:32]}.json"
+
+
+def load_edits(path):
+    try:
+        return json.loads(edits_file(path).read_text("utf-8"))["manual"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def save_edits(f, manual):
+    f["manual"] = manual
+    target = edits_file(Path(f["path"]))
+    if not manual:
+        target.unlink(missing_ok=True)
+        return
+    EDITS.mkdir(parents=True, exist_ok=True)
+    part = target.with_suffix(".part")
+    part.write_text(json.dumps({"name": f["name"], "manual": manual}, ensure_ascii=False), "utf-8")
+    part.replace(target)
+
+
 def open_file(path):
     p = Path(path).resolve()
     if not p.is_file():
@@ -155,7 +187,7 @@ def open_file(path):
                 return f
     if p.suffix.lower() in TIMELINE_INPUT:
         f = {"id": secrets.token_hex(6), "path": str(p), "name": p.name, "dir": str(p.parent), "kind": "timeline",
-             "tb": "30/1", "duration": 0, "video": None, "audio": 0, "lock": threading.Lock()}
+             "tb": "30/1", "duration": 0, "video": None, "audio": 0, "manual": [], "lock": threading.Lock()}
         with files_lock:
             files[f["id"]] = f
         return f
@@ -174,6 +206,7 @@ def open_file(path):
         "video": video and {"w": video["resolution"][0], "h": video["resolution"][1],
                             "codec": video["codec"], "bitrate": video.get("bitrate") or 0},
         "audio": len(info.get("audio") or []),
+        "manual": load_edits(p),
         "lock": threading.Lock(),
     }
     with files_lock:
@@ -583,6 +616,34 @@ def model_path(value):
 LEVEL_RATE = 50  # loudness samples per second used while transcribing
 
 
+def transcribed_until(srt):
+    """Seconds of speech already written to an unfinished .srt."""
+    try:
+        with open(srt, "rb") as fh:
+            fh.seek(max(0, os.path.getsize(srt) - 4096))
+            times = re.findall(rb"--> (\d+):(\d+):(\d+)[,.](\d+)", fh.read())
+    except OSError:
+        return 0
+    if not times:
+        return 0
+    h, m, s, ms = map(int, times[-1])
+    return h * 3600 + m * 60 + s + ms / 1000
+
+
+def follow_transcript(j, p, srt, duration):
+    # Whisper reports no progress, but writes each part of about 30 s as it finishes
+    start, seen = time.time(), 0
+    while p.poll() is None:
+        done = transcribed_until(srt)
+        if done > seen and duration:
+            seen = done
+            share = min(done / duration, 0.99)
+            j.update(progress=share, eta=(time.time() - start) * (1 - share) / share)
+        elif j["eta"]:
+            j["eta"] = max(1, j["eta"] - 1)
+        time.sleep(1)
+
+
 def transcribe_plan(f, w):
     model = model_path(str(w.get("model") or ""))
     target = Path(f["path"]).with_suffix(".srt")
@@ -634,6 +695,8 @@ def run_job(j):
     procs[j["id"]] = p
     if j["cancel"]:
         p.kill()
+    if j["kind"] == "transcribe":
+        threading.Thread(target=follow_transcript, args=(j, p, out, f["duration"]), daemon=True).start()
     tail = b""
     while chunk := p.stdout.read1(4096):
         tail = (tail + chunk)[-8000:]
@@ -773,6 +836,18 @@ def pick(kind):
 
 # --- HTTP ------------------------------------------------------------------
 
+def newer_release():
+    """The latest release if it is newer than this one. Sends nothing about the user."""
+    request = urllib.request.Request(LATEST, headers={"User-Agent": "auto-editor-ui"})
+    try:
+        with urllib.request.urlopen(request, timeout=8) as r:
+            latest = json.load(r)["tag_name"].removeprefix("v")
+        number = lambda v: tuple(int(x) for x in v.split("."))
+        return latest if number(latest) > number(VERSION) else ""
+    except (OSError, ValueError, KeyError):
+        return ""  # being offline is no reason to bother anyone
+
+
 clients = 0
 waiting_files = []  # given at start, before the engine was downloaded
 clients_lock = threading.Lock()
@@ -788,6 +863,11 @@ def api(route, d):
         return {"path": str(Path(p)) if (p := pick(d["kind"])) else ""}
     if route == "mic":
         return {"path": record_mic()}
+    if route == "edits":
+        save_edits(get_file(d["id"]), d["manual"])
+        return {}
+    if route == "newer":
+        return {"version": newer_release()}
     if route == "cues":
         return cues(get_file(d["id"]))
     if route == "models":
@@ -908,7 +988,7 @@ class Handler(BaseHTTPRequestHandler):
                 except (OSError, ValueError):
                     saved = {}
                 boot = {"token": TOKEN, "settings": saved, "files": [public(f) for f in list(files.values())],
-                        "engine": ENGINE_VERSION, "engineSize": ENGINE_DOWNLOAD[1], "waiting": waiting_files}
+                        "version": VERSION, "engine": ENGINE_VERSION, "engineSize": ENGINE_DOWNLOAD[1], "waiting": waiting_files}
                 page = (UI / "index.html").read_text("utf-8")
                 page = page.replace("/*BOOT*/null", json.dumps(boot).replace("<", "\\u003c"))
                 self.send(200, page.encode(), "text/html; charset=utf-8")

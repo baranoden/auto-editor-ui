@@ -6,7 +6,7 @@ const DEFAULTS = {
   silent: "cut", silentSpeed: 8, active: "nil", activeSpeed: 1.25, tape: false,
   fxActive: [], fxSilent: [], rules: [],
   transition: "", transDur: 0.3, transMin: 1,
-  whModel: "ggml-small.bin", whLang: "auto", whPrompt: "", whSplit: false, whTranslate: false,
+  whModel: "ggml-small.bin", whLang: "auto", whPrompt: "", whSplit: false, whTranslate: false, updates: true,
   export: "video", tlname: "", quality: "auto", crf: 20, codec: "auto", normalize: "", lufs: -16, peak: -3,
   preset: "", scale: 1, resolution: "", fps: "", bg: "#000000", audioBitrate: "", mix: false,
   outdir: "", license: "", extra: "",
@@ -105,8 +105,10 @@ const pickFiles = guard(async () => {
 });
 async function openPaths(paths) {
   const r = await api("open", { paths });
+  const restored = r.files.filter((f) => f.manual.length && !files.some((x) => x.id === f.id)).map((f) => f.name);
   addFiles(r.files);
   if (r.errors.length) toast(r.errors.join("\n"));
+  else if (restored.length) toast(`Your earlier edits are back: ${restored.join(", ")}`);
 }
 function addFiles(list) {
   let first = null;
@@ -114,7 +116,7 @@ function addFiles(list) {
     let have = files.find((x) => x.id === f.id);
     if (!have) {
       const [n, d] = f.tb.split("/").map(Number);
-      have = { ...f, fps: n / (d || 1), manual: [], history: [], levels: {}, chunks: null, seq: 0 };
+      have = { ...f, fps: n / (d || 1), manual: f.manual || [], history: [], levels: {}, chunks: null, seq: 0 };
       files.push(have);
     }
     first ??= have;
@@ -259,7 +261,13 @@ function applyManual(kind, a, b, fx) {
   manualChanged();
 }
 function undo() { if (cur?.history.length) { cur.manual = cur.history.pop(); manualChanged(); } }
-function manualChanged() { renderFx(); draw(); refresh(); updateCommand(); }
+// One after another, so an older state never overwrites a newer one
+let saving = Promise.resolve();
+function saveEdits() {
+  const { id, manual } = cur, data = { id, manual: structuredClone(manual) };
+  saving = saving.then(() => api("edits", data)).catch((e) => toast("Your edits couldn’t be saved. " + e.message));
+}
+function manualChanged() { saveEdits(); renderFx(); draw(); refresh(); updateCommand(); }
 
 // ---- Çizim ----
 const RULER = 22;
@@ -525,7 +533,7 @@ form.addEventListener("input", (e) => {
   fillForm(); changed(); draw();
 });
 form.addEventListener("submit", (e) => e.preventDefault());
-$("#reset").onclick = () => { settings = { ...structuredClone(DEFAULTS), whModel: settings.whModel, license: settings.license }; fillForm(); renderFx(); changed(); draw(); };
+$("#reset").onclick = () => { settings = { ...structuredClone(DEFAULTS), whModel: settings.whModel, license: settings.license, updates: settings.updates }; fillForm(); renderFx(); changed(); draw(); };
 $("#outdir").onclick = guard(async () => {
   const { dir } = await api("pickdir");
   if (dir) { settings.outdir = dir; fillForm(); changed(); }
@@ -548,7 +556,7 @@ $("#tabs").onclick = (e) => e.target.dataset.tab && showTab(e.target.dataset.tab
 const newFx = (name) => ({ name, args: FXALL[name][1].map((a) => a[1]) });
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 function linkBtn(text, fn) { const b = el("button", "link", text); b.type = "button"; b.onclick = fn; return b; }
-const fxTouched = () => { save(); refreshSoon(); updateCommand(); };
+const fxTouched = () => { save(); if (cur) saveEdits(); refreshSoon(); updateCommand(); };
 function chainEditor(list) {
   const box = el("div");
   const redraw = () => { box.replaceWith(chainEditor(list)); fxTouched(); };
@@ -686,10 +694,10 @@ function renderJobs() {
     if (j.kind === "download") name.textContent = j.name === ENGINE ? "auto-editor" : models.find((m) => m.name === j.name)?.label.split(",")[0] + " speech model";
     if (j.kind === "sample") name.textContent = "Sample: " + j.name;
     name.title = j.output || j.name;
-    st.textContent = STATE[j.state] || (j.kind === "transcribe" ? "Transcribing" : `${Math.round(j.progress * 100)}%`) + (j.eta > 1 ? `, ${clock(j.eta)} left` : "");
+    st.textContent = STATE[j.state] || (j.kind === "transcribe" ? "Transcribing" : "") + (j.kind === "transcribe" && !j.progress ? "" : `${j.kind === "transcribe" ? " " : ""}${Math.round(j.progress * 100)}%`) + (j.eta > 1 ? `, ${clock(j.eta)} left` : "");
     top.append(name, st);
     li.append(top);
-    if (j.state === "running") { const p = document.createElement("progress"); if (j.kind !== "transcribe") p.value = j.progress; li.append(p); }
+    if (j.state === "running") { const p = document.createElement("progress"); if (j.kind !== "transcribe" || j.progress) p.value = j.progress; li.append(p); }
     if (j.error) { const p = document.createElement("div"); p.className = "err"; p.textContent = j.error; li.append(p); }
     const acts = document.createElement("div");
     acts.className = "acts";
@@ -719,7 +727,7 @@ $("#add").onclick = $("#add2").onclick = pickFiles;
 addEventListener("dragover", (e) => e.preventDefault());
 addEventListener("drop", (e) => {
   e.preventDefault();
-  toast("Files dropped on this window can’t be located. Use “Add files”, or drop the file on “Auto-Editor UI.bat”.");
+  toast("Files dropped on this window can’t be located. Use “Add files”, or drop them on the app’s own file.");
 });
 showTab("cut");
 fillForm();
@@ -747,3 +755,8 @@ async function engineReady() {
 $("#getengine").onclick = guard(() => api("download", { name: ENGINE }));
 renderEngine();
 addFiles(BOOT.files);
+$("#appver").textContent = BOOT.version;
+if (settings.updates) api("newer").then(({ version }) => {
+  $("#newer").hidden = !version;
+  $("#newer").textContent = `Version ${version} is available`;
+}).catch(() => {});

@@ -1,0 +1,19 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Download auto-editor the way the app does
+        run: python -c "import app; j = app.new_job(None, app.ENGINE_FILE, 'download', None); app.run_download(j); print(j['state'], j['error'], app.ENGINE_VERSION); raise SystemExit(j['state'] != 'done')"
+      - run: python -m unittest discover tests
+      - run: node --check ui/app.js
