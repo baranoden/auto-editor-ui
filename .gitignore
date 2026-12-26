@@ -3,3 +3,5 @@ settings.json
 __pycache__/
 models/
 samples/
+build/
+dist/

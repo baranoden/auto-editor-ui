@@ -683,7 +683,7 @@ function renderJobs() {
     const top = document.createElement("div"), name = document.createElement("b"), st = document.createElement("span");
     top.className = "top"; st.className = "state num";
     name.textContent = j.output ? j.output.split("\\").pop() : j.name;
-    if (j.kind === "download") name.textContent = models.find((m) => m.name === j.name)?.label.split(",")[0] + " speech model";
+    if (j.kind === "download") name.textContent = j.name === ENGINE ? "auto-editor" : models.find((m) => m.name === j.name)?.label.split(",")[0] + " speech model";
     if (j.kind === "sample") name.textContent = "Sample: " + j.name;
     name.title = j.output || j.name;
     st.textContent = STATE[j.state] || (j.kind === "transcribe" ? "Transcribing" : `${Math.round(j.progress * 100)}%`) + (j.eta > 1 ? `, ${clock(j.eta)} left` : "");
@@ -708,6 +708,7 @@ new EventSource(`/events?t=${BOOT.token}`).onmessage = (e) => {
   const before = jobs;
   jobs = JSON.parse(e.data);
   renderJobs();
+  if (!BOOT.engine) { renderEngine(); if (jobs.some((j) => j.name === ENGINE && j.state === "done")) guard(engineReady)(); }
   if (jobs.some((j) => j.kind === "download" && before.find((b) => b.id === j.id)?.state !== j.state)) loadModels().catch(() => {});
   // döküm bitince altyazı listesi ve kesimler yenilenir
   if (jobs.some((j) => j.kind === "transcribe" && j.state === "done" && j.file === cur?.id && before.find((b) => b.id === j.id && b.state !== "done"))) { loadCues(); refresh(); }
@@ -720,7 +721,6 @@ addEventListener("drop", (e) => {
   e.preventDefault();
   toast("Files dropped on this window can’t be located. Use “Add files”, or drop the file on “Auto-Editor UI.bat”.");
 });
-$("#ver").textContent = BOOT.engine;
 showTab("cut");
 fillForm();
 renderFx();
@@ -728,5 +728,22 @@ loadCues();
 loadModels().catch(() => {});
 updateCommand();
 renderFiles();
-if (!BOOT.engine) toast("auto-editor.exe wasn’t found. Put it in this app’s folder and open the app again.");
+const ENGINE = "auto-editor.exe";
+let waiting = BOOT.waiting;
+function renderEngine() {
+  const busy = jobs.some((j) => j.kind === "download" && j.name === ENGINE && j.state === "running");
+  $("#setup").hidden = !!BOOT.engine;
+  $("#intro").hidden = !BOOT.engine;
+  $("#add").disabled = $("#mic").disabled = !BOOT.engine;
+  $("#getengine").disabled = busy;
+  $("#getengine").textContent = busy ? "Downloading…" : `Download auto-editor (${mb(BOOT.engineSize)})`;
+  $("#ver").textContent = BOOT.engine;
+}
+async function engineReady() {
+  BOOT.engine = (await api("engine")).engine;
+  renderEngine();
+  if (BOOT.engine && waiting.length) { const paths = waiting; waiting = []; await openPaths(paths); }
+}
+$("#getengine").onclick = guard(() => api("download", { name: ENGINE }));
+renderEngine();
 addFiles(BOOT.files);

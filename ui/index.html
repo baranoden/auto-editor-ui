@@ -23,9 +23,16 @@
   <section id="stage">
     <video id="video" playsinline></video>
     <div id="empty">
+      <div id="setup" hidden>
+      <h1>Download auto-editor to start</h1>
+      <p>It does the cutting and runs on your computer. It comes from <a href="https://github.com/WyattBlue/auto-editor/releases" target="_blank" rel="noopener">WyattBlue’s release page</a>, and you only do this once.</p>
+      <button id="getengine" class="btn primary"></button>
+      </div>
+      <div id="intro">
       <h1>Choose a video to cut its silences</h1>
       <p>See what gets cut, play it back and correct it here. Your original file is never changed. Powered by <a href="https://github.com/WyattBlue/auto-editor" target="_blank" rel="noopener">WyattBlue/auto-editor</a>.</p>
       <button id="add2" class="btn primary">Choose files</button>
+      </div>
     </div>
     <p id="stagemsg" hidden></p>
   </section>

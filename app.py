@@ -29,7 +29,12 @@ from wordfit import fit_words, speech_threshold, trim_cues
 
 ROOT = Path(__file__).resolve().parent
 UI = ROOT / "ui"
-SETTINGS = ROOT / "settings.json"
+VERSION = "1.0.0"
+FROZEN = getattr(sys, "frozen", False)  # running as the released .exe, as opposed to app.py
+# The .exe keeps what it saves and downloads in the user's own folder, so replacing it with a newer one is safe
+DATA = Path(os.environ.get("AUTO_EDITOR_UI_DATA")
+            or (Path(os.environ["LOCALAPPDATA"]) / "Auto-Editor UI" if FROZEN else ROOT))
+SETTINGS = DATA / "settings.json"
 TOKEN = secrets.token_urlsafe(24)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 CUT = 99999.0
@@ -50,7 +55,7 @@ SAMPLE_DIR = Path(tempfile.gettempdir()) / "auto-editor-ui"
 
 
 # Optional speech models. They are downloaded on request and never ship with the project.
-MODELS = ROOT / "models"
+MODELS = DATA / "models"
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/"
 MODEL_LIST = {  # file: (label, bytes, sha256)
     "ggml-base.bin": ("Base, fastest", 147951465,
@@ -64,6 +69,12 @@ MODEL_LIST = {  # file: (label, bytes, sha256)
 }
 
 
+# The engine isn't bundled either: it comes straight from its author's release page
+ENGINE_FILE = "auto-editor.exe"
+ENGINE_DOWNLOAD = ("https://github.com/WyattBlue/auto-editor/releases/download/31.13.0/auto-editor-windows-x86_64.exe",
+                   43717296, "fc56d3d9b787a9c675109216fb4817ef3d485d0751a4b30312de4ff8f03426b3")
+
+
 class UserError(Exception):
     """Mesajı arayüzde gösterilecek hata."""
 
@@ -73,13 +84,20 @@ class EmptyTimeline(UserError):
 
 
 def find_engine():
-    local = ROOT / "auto-editor.exe"
-    return str(local) if local.exists() else shutil.which("auto-editor")
+    for local in (DATA / ENGINE_FILE, ROOT / ENGINE_FILE):
+        if local.exists():
+            return str(local)
+    return None if FROZEN else shutil.which("auto-editor")
 
 
-ENGINE = find_engine()
-ENGINE_VERSION = subprocess.run([ENGINE, "--version"], capture_output=True, text=True,
-                                creationflags=NO_WINDOW).stdout.strip() if ENGINE else ""
+def load_engine():
+    global ENGINE, ENGINE_VERSION
+    ENGINE = find_engine()
+    ENGINE_VERSION = subprocess.run([ENGINE, "--version"], capture_output=True, text=True,
+                                    creationflags=NO_WINDOW).stdout.strip() if ENGINE else ""
+
+
+load_engine()
 
 
 def clean(text):
@@ -111,7 +129,7 @@ def engine_env(s=None):
 
 def engine(*args, env=None):
     if not ENGINE:
-        raise UserError("auto-editor.exe wasn’t found. Put it in this app’s folder and open the app again.")
+        raise UserError("Download auto-editor first.")
     p = subprocess.run([ENGINE, *args], capture_output=True, stdin=subprocess.DEVNULL,
                        creationflags=NO_WINDOW, env=env)
     out = p.stdout.decode("utf-8", "replace")
@@ -500,17 +518,24 @@ def model_status():
                        for n, (label, size, _) in MODEL_LIST.items()]}
 
 
-def download_model(name):
-    if name not in MODEL_LIST:
-        raise UserError("Unknown speech model.")
-    if (MODELS / name).is_file():
-        raise UserError("That model is already downloaded.")
+def download_source(name):
+    """Where a download comes from and goes to: url, bytes, sha256, folder."""
+    if name == ENGINE_FILE:
+        return *ENGINE_DOWNLOAD, DATA
+    if name in MODEL_LIST:
+        return MODEL_URL + name, *MODEL_LIST[name][1:], MODELS
+    raise UserError("Unknown download.")
+
+
+def start_download(name):
+    _, size, _, folder = download_source(name)
+    if (folder / name).is_file():
+        raise UserError("That is already downloaded.")
     if any(j["kind"] == "download" and j["name"] == name and j["state"] == "running" for j in list(jobs.values())):
-        raise UserError("That model is already downloading.")
-    size = MODEL_LIST[name][1]
-    MODELS.mkdir(exist_ok=True)
-    if shutil.disk_usage(MODELS).free < size + 200_000_000:
-        raise UserError(f"Not enough disk space. This model needs {size / 1e6:.0f} MB.")
+        raise UserError("That is already downloading.")
+    folder.mkdir(parents=True, exist_ok=True)
+    if shutil.disk_usage(folder).free < size + 200_000_000:
+        raise UserError(f"Not enough disk space. This download needs {size / 1e6:.0f} MB.")
     j = new_job(None, name, "download", None)
     j["state"] = "running"
     jobs[j["id"]] = j
@@ -519,12 +544,12 @@ def download_model(name):
 
 
 def run_download(j):
-    _, size, digest = MODEL_LIST[j["name"]]
-    final = MODELS / j["name"]
+    url, size, digest, folder = download_source(j["name"])
+    final = folder / j["name"]
     part = final.with_name(final.name + ".part")
     try:
         done, sha, start = 0, hashlib.sha256(), time.time()
-        request = urllib.request.Request(MODEL_URL + j["name"], headers={"User-Agent": "auto-editor-ui"})
+        request = urllib.request.Request(url, headers={"User-Agent": "auto-editor-ui"})
         with urllib.request.urlopen(request, timeout=30) as r, open(part, "wb") as out:
             while not j["cancel"] and (data := r.read(1 << 18)):
                 out.write(data)
@@ -538,6 +563,8 @@ def run_download(j):
             j.update(state="error", error="The download was incomplete or damaged. Try again.")
         else:
             part.replace(final)
+            if j["name"] == ENGINE_FILE:
+                load_engine()
             j.update(state="done", progress=1, output=str(final))
     except OSError as e:  # URLError and timeouts included
         j.update(state="error", error=f"The download failed: {e}. Check your connection and try again.")
@@ -708,32 +735,46 @@ def record_mic():
 
 # --- Windows pencereleri ---------------------------------------------------
 
-PICKER = """
-import sys, json, ctypes, tkinter as tk
-from tkinter import filedialog
-try: ctypes.windll.shcore.SetProcessDpiAwareness(1)
-except Exception: pass
-r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True)
-if sys.argv[1] == 'model': out = filedialog.askopenfilename(parent=r, title='Choose a speech model', filetypes=[('ggml model', '*.bin')])
-elif sys.argv[1] == 'license': out = filedialog.askopenfilename(parent=r, title='Choose your auto-editor license file')
-elif sys.argv[1] == 'dir': out = filedialog.askdirectory(parent=r, title='Choose the output folder')
-else: out = list(filedialog.askopenfilenames(parent=r, title='Choose video or audio',
-        filetypes=[('Video and audio', sys.argv[2]), ('All files', '*.*')]))
-sys.stdout.buffer.write(json.dumps(out).encode())
-"""
+def show_picker(kind, result):
+    """Runs in its own process (see pick) and writes the chosen path as JSON."""
+    import ctypes
+    import tkinter as tk
+    from tkinter import filedialog
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except (AttributeError, OSError):
+        pass
+    r = tk.Tk()
+    r.withdraw()
+    r.attributes("-topmost", True)
+    if kind == "model":
+        out = filedialog.askopenfilename(parent=r, title="Choose a speech model", filetypes=[("ggml model", "*.bin")])
+    elif kind == "license":
+        out = filedialog.askopenfilename(parent=r, title="Choose your auto-editor license file")
+    elif kind == "dir":
+        out = filedialog.askdirectory(parent=r, title="Choose the output folder")
+    else:
+        out = list(filedialog.askopenfilenames(parent=r, title="Choose video or audio",
+                                               filetypes=[("Video and audio", MEDIA_EXT), ("All files", "*.*")]))
+    Path(result).write_text(json.dumps(out), "utf-8")
 
 
 def pick(kind):
-    exe = Path(sys.executable)
-    p = subprocess.run([str(exe), "-c", PICKER, kind, MEDIA_EXT], capture_output=True, creationflags=NO_WINDOW)
-    if p.returncode:
-        raise UserError("The file picker couldn’t be opened.")
-    return json.loads(p.stdout or b"[]")
+    # The .exe has no Python to call, so it starts itself. A windowed program has
+    # no output either, hence the file.
+    me = [sys.executable] if FROZEN else [sys.executable, str(ROOT / "app.py")]
+    with tempfile.TemporaryDirectory() as tmp:
+        result = Path(tmp) / "picked.json"
+        subprocess.run([*me, "--pick", kind, str(result)], creationflags=NO_WINDOW)
+        if not result.exists():
+            raise UserError("The file picker couldn’t be opened.")
+        return json.loads(result.read_text("utf-8"))
 
 
 # --- HTTP ------------------------------------------------------------------
 
 clients = 0
+waiting_files = []  # given at start, before the engine was downloaded
 clients_lock = threading.Lock()
 last_seen = time.time()
 
@@ -752,8 +793,10 @@ def api(route, d):
     if route == "models":
         return model_status()
     if route == "download":
-        download_model(d["name"])
+        start_download(d["name"])
         return {}
+    if route == "engine":
+        return {"engine": ENGINE_VERSION}
     if route == "deletemodel" and d["name"] in MODEL_LIST:
         (MODELS / d["name"]).unlink(missing_ok=True)
         return model_status()
@@ -784,6 +827,7 @@ def api(route, d):
     if route == "command":
         return {"command": command_text(get_file(d["id"]), d["settings"], d["manual"])}
     if route == "settings":
+        DATA.mkdir(parents=True, exist_ok=True)
         SETTINGS.write_text(json.dumps(d["settings"], ensure_ascii=False, indent=2), "utf-8")
         return {}
     if route == "export":
@@ -864,7 +908,7 @@ class Handler(BaseHTTPRequestHandler):
                 except (OSError, ValueError):
                     saved = {}
                 boot = {"token": TOKEN, "settings": saved, "files": [public(f) for f in list(files.values())],
-                        "engine": ENGINE_VERSION}
+                        "engine": ENGINE_VERSION, "engineSize": ENGINE_DOWNLOAD[1], "waiting": waiting_files}
                 page = (UI / "index.html").read_text("utf-8")
                 page = page.replace("/*BOOT*/null", json.dumps(boot).replace("<", "\\u003c"))
                 self.send(200, page.encode(), "text/html; charset=utf-8")
@@ -959,6 +1003,8 @@ def open_window(url):
 
 def main():
     global last_seen
+    if sys.argv[1:2] == ["--pick"]:
+        return show_picker(*sys.argv[2:4])
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="*")
     ap.add_argument("--port", type=int, default=0)
@@ -970,6 +1016,8 @@ def main():
                 open_file(path)
             except UserError as e:
                 print(e, file=sys.stderr or open(os.devnull, "w"))
+    else:
+        waiting_files.extend(a.files)
     server = Server(("127.0.0.1", a.port), Handler)
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
