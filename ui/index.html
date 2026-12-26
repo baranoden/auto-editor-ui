@@ -62,6 +62,8 @@
     <div class="bar foot">
       <span>Drag to select a range. Double-click a section to cut it or bring it back.</span>
       <span class="grow"></span>
+      <button id="prevcut" class="link" title="Plays the seconds around the cut. Key: ,">Hear previous cut</button>
+      <button id="nextcut" class="link" title="Plays the seconds around the cut. Key: .">Hear next cut</button>
       <button id="undo" class="link" hidden>Undo</button>
       <button id="clearmanual" class="link" hidden>Clear manual edits</button>
     </div>
@@ -77,6 +79,7 @@
     <fieldset><legend>What to keep</legend>
 <label class="field"><span>Method</span><select name="method"><option value="audio">Parts with sound</option><option value="motion">Parts with motion</option><option value="both">Parts with sound or motion</option><option value="wordcut">Sound, except these words</option><option value="wordkeep">Only where these words are said</option><option value="subtitle">Parts with subtitles</option><option value="black">Parts that aren’t black</option><option value="all">Everything (I’ll cut by hand)</option><option value="none">Nothing (I’ll pick by hand)</option><option value="custom">My own expression (--edit)</option></select></label>
 <label class="field" data-show="wordcut wordkeep"><span>Words</span><input type="text" name="words" spellcheck="false" placeholder="um, uh, like"></label>
+<div data-show="wordcut"><div id="fillers"></div></div>
 <p class="hint" data-show="wordcut">Needs subtitles with one word per line. With music or noise behind the speech, play the result first: some words may be cut a little early or late.</p>
 <p class="hint" data-show="wordkeep subtitle">Uses the video’s subtitles. If it has none, transcribe it in the Subtitles tab.</p>
 <label class="field" data-show="custom"><span>Expression</span><input type="text" name="expr" spellcheck="false" placeholder="(or audio:-24dB motion:0.02)"></label>
@@ -127,7 +130,7 @@
 <label class="check"><input type="checkbox" name="whTranslate"> Translate to English</label>
     <button type="button" id="transcribe" class="btn">Transcribe</button>
     </fieldset>
-    <fieldset><legend>Subtitles</legend><p class="hint" id="cuesrc"></p><button type="button" id="burn" class="btn" hidden>Burn into video</button><ol id="cues"></ol></fieldset>
+    <fieldset><legend>Subtitles</legend><p class="hint" id="cuesrc"></p><div class="btns"><button type="button" id="burn" class="btn" hidden>Burn into video</button><button type="button" id="tofillers" class="btn" hidden>Cut filler words</button></div><ol id="cues"></ol></fieldset>
   </div>
   <div data-pane="out"><fieldset><legend>Output</legend>
 <label class="field"><span>Type</span><select name="export"><option value="video">Video file</option><option value="clips">Each section as its own file</option>
@@ -165,6 +168,7 @@
     <button id="exportall" class="btn" hidden></button>
   </div>
 </aside>
+<div id="dropzone" hidden>Drop to open</div>
 <div id="toast" role="alert" hidden></div>
 <script>const BOOT = /*BOOT*/null;</script>
 <script src="/app.js"></script>

@@ -5,6 +5,7 @@ The engine that does all the work: https://github.com/WyattBlue/auto-editor
 Usage: python app.py [file ...] [--port N] [--no-browser]
 """
 import argparse
+import base64
 import hashlib
 import json
 import mimetypes
@@ -29,7 +30,7 @@ from wordfit import fit_words, speech_threshold, trim_cues
 
 ROOT = Path(__file__).resolve().parent
 UI = ROOT / "ui"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 LATEST = "https://api.github.com/repos/baranoden/auto-editor-ui/releases/latest"
 FROZEN = getattr(sys, "frozen", False)  # running as the released .exe, as opposed to app.py
 # The .exe keeps what it saves and downloads in the user's own folder, so replacing it with a newer one is safe
@@ -307,21 +308,53 @@ def spoken_form(text):
     return re.sub(r"(.)\1{2,}", r"\1\1", text)
 
 
+FILLERS = {
+    "tr": "yani, şey, işte, hani, aslında, falan, filan, böyle, ıı, ee, hmm, ne bileyim, nasıl desem, tamam mı",
+    "en": "um, umm, uh, uhh, er, hmm, like, basically, actually, literally, you know, i mean, sort of, kind of",
+    "de": "äh, ähm, hm, halt, quasi, sozusagen, eigentlich, irgendwie",
+    "fr": "euh, bah, ben, genre, en fait, du coup, tu vois",
+    "es": "eh, em, este, pues, bueno, o sea, digamos, es decir",
+}
+COMMON = {  # to tell which of these languages a transcript is in
+    "tr": "ve bir bu için de da çok ne ama gibi", "en": "the and to of is you that it we in",
+    "de": "und der die das ist nicht ich ein wir zu", "fr": "le la et les est je que pas une on",
+    "es": "el que los y es en una por no se",
+}
+
+
+def spoken_words(f):
+    """The transcript's words with their times; needs one word per line."""
+    found = [c for c in cues(f)["cues"] if c["text"].strip()]
+    if not found:
+        raise UserError("This video has no subtitles. Transcribe it in the Subtitles tab first.")
+    if sum(len(c["text"].split()) > 1 for c in found) > len(found) / 5:
+        raise UserError("Cutting words needs one word per line. Turn that on in the Subtitles tab and transcribe again.")
+    return found, [spoken_form(c["text"]) for c in found]
+
+
+def fillers(f):
+    """Filler words said in this video and how often, most frequent first."""
+    said = spoken_words(f)[1]
+    language = max(COMMON, key=lambda code: sum(said.count(spoken_form(w)) for w in COMMON[code].split()))
+    counts = []
+    for word in FILLERS[language].split(", "):
+        phrase = [spoken_form(w) for w in word.split()]
+        n = sum(said[i:i + len(phrase)] == phrase for i in range(len(said)))
+        if n:
+            counts.append({"word": word, "count": n})
+    return sorted(counts, key=lambda c: -c["count"])
+
+
 def word_cuts(f, s, manual):
     """Exact ranges of the words to cut. Going through --edit instead would let --margin
     pad the neighbours over a short word, leaving it in."""
     phrases = [[spoken_form(w) for w in p.split()] for p in str(s.get("words") or "").split(",") if p.strip()]
     if not phrases:
         raise UserError("Enter at least one word.")
-    found = [c for c in cues(f)["cues"] if c["text"].strip()]
-    if not found:
-        raise UserError("This video has no subtitles. Transcribe it in the Subtitles tab first.")
-    if sum(len(c["text"].split()) > 1 for c in found) > len(found) / 5:
-        raise UserError("Cutting words needs one word per line. Turn that on in the Subtitles tab and transcribe again.")
-    said = [spoken_form(c["text"]) for c in found]
+    found, said = spoken_words(f)
     top, _, bottom = f["tb"].partition("/")
     fps = int(top) / int(bottom or 1)
-    kept = [(int(m["start"]), int(m["end"])) for m in manual if m["kind"] != "cut"]
+    kept = [(int(m["start"]), int(m["end"])) for m in manual if m["kind"] == "keep"]
     ranges = []
     for i in range(len(said)):
         for p in phrases:
@@ -382,15 +415,16 @@ def edit_args(f, s, manual):
         fx = chain(rule.get("fx"))
         if expr and fx:
             args += [f"--edit:{n}", expr, f"--when:{n}", ",".join(fx)]
+    # The last action on a frame wins, so words are cut after effects are placed
+    for m in [m for m in manual if m["kind"] == "fx"]:
+        args += ["--set-action", ",".join([kept, *chain(m.get("fx"))]) + f",{int(m['start'])},{int(m['end'])}"]
     if s["method"] == "wordcut":
         for rng in word_cuts(f, s, manual):
             args += ["--cut-out", rng]
-    for m in manual:
+    for m in [m for m in manual if m["kind"] != "fx"]:
         rng = f"{int(m['start'])},{int(m['end'])}"
         if m["kind"] == "cut":
             args += ["--cut-out", rng]
-        elif m["kind"] == "fx":
-            args += ["--set-action", ",".join([kept, *chain(m.get("fx"))]) + "," + rng]
         elif kept_fx != "nil":
             args += ["--set-action", f"{kept_fx},{rng}"]
         else:
@@ -834,6 +868,62 @@ def pick(kind):
         return json.loads(result.read_text("utf-8"))
 
 
+# A browser tells a page the name of a dropped file but not its folder. The file is still
+# selected in the Explorer window it was dragged from, so Windows can tell.
+EXPLORER = """
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$selected = @(); $folders = @()
+foreach ($w in (New-Object -ComObject Shell.Application).Windows()) {
+  try { $folders += $w.Document.Folder.Self.Path; foreach ($i in $w.Document.SelectedItems()) { $selected += $i.Path } } catch {}
+}
+$known = 'Desktop', 'MyVideos', 'MyDocuments', 'MyMusic' | ForEach-Object { [Environment]::GetFolderPath($_) }
+$known += (New-Object -ComObject Shell.Application).Namespace('shell:Downloads').Self.Path
+ConvertTo-Json -Compress @{ selected = @($selected); folders = @($folders); known = @($known) }
+"""
+
+
+def explorer():
+    try:
+        p = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand",
+                            base64.b64encode(EXPLORER.encode("utf-16-le")).decode()],
+                           capture_output=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=15)
+        return json.loads(p.stdout.decode("utf-8"))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {"selected": [], "folders": [], "known": []}
+
+
+def find_dropped(items):
+    """Paths of the dropped files, and the names of those that weren't found."""
+    def same(path, item):
+        try:
+            st = os.stat(path)
+        except (OSError, ValueError):
+            return False
+        return (os.path.basename(path) == item["name"] and st.st_size == item["size"]
+                and abs(st.st_mtime * 1000 - item["modified"]) < 2000)
+
+    def candidates(item):
+        yield from (p for p in places["selected"] if p)
+        for folder in [f["dir"] for f in list(files.values())] + [p for p in places["folders"] if p]:
+            yield os.path.join(folder, item["name"])
+        deadline = time.time() + 3
+        for top in filter(None, places["known"]):
+            for folder, below, names in os.walk(top):
+                if item["name"] in names:
+                    yield os.path.join(folder, item["name"])
+                if time.time() > deadline:
+                    return
+                if folder.count(os.sep) - top.count(os.sep) >= 3:
+                    below.clear()
+
+    places = explorer()
+    paths, missing = [], []
+    for item in items:
+        found = next((p for p in candidates(item) if same(p, item)), None)
+        paths.append(found) if found else missing.append(item["name"])
+    return paths, missing
+
+
 # --- HTTP ------------------------------------------------------------------
 
 def newer_release():
@@ -863,6 +953,11 @@ def api(route, d):
         return {"path": str(Path(p)) if (p := pick(d["kind"])) else ""}
     if route == "mic":
         return {"path": record_mic()}
+    if route == "dropped":
+        paths, missing = find_dropped(d["files"])
+        return {"paths": paths, "missing": missing}
+    if route == "fillers":
+        return {"fillers": fillers(get_file(d["id"]))}
     if route == "edits":
         save_edits(get_file(d["id"]), d["manual"])
         return {}

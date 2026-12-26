@@ -92,6 +92,43 @@ class CuttingWords(unittest.TestCase):
             self.cut(" , ", ["so"])
 
 
+class Fillers(unittest.TestCase):
+    def count(self, text):
+        found = [{"start": i, "end": i + 1, "text": t} for i, t in enumerate(text.split())]
+        with mock.patch.object(app, "cues", return_value={"cues": found}):
+            return {c["word"]: c["count"] for c in app.fillers(media())}
+
+    def test_counts_in_the_spoken_language(self):
+        self.assertEqual(self.count("Yani, bu çok güzel ve şey... yani ne bileyim bir de"),
+                         {"yani": 2, "şey": 1, "ne bileyim": 1})
+        # "also" is a filler in German, "este" in Spanish
+        self.assertEqual(self.count("So the thing is, you know, like Ummmm, it is also the este"),
+                         {"you know": 1, "like": 1, "umm": 1})
+
+    def test_needs_one_word_per_line(self):
+        with mock.patch.object(app, "cues", return_value={"cues": [{"start": 0, "end": 1, "text": "a whole line"}]}):
+            with self.assertRaises(app.UserError):
+                app.fillers(media())
+
+
+class DroppedFiles(unittest.TestCase):
+    def find(self, item, **places):
+        with mock.patch.object(app, "explorer", return_value={"selected": [], "folders": [], "known": [], **places}):
+            return app.find_dropped([item])
+
+    def test_finds_only_the_same_file(self):
+        folder = TMP / "drop" / "alt klasör"
+        folder.mkdir(parents=True)
+        path = folder / "çekim ı.mp4"
+        path.write_bytes(b"12345")
+        item = {"name": path.name, "size": 5, "modified": path.stat().st_mtime * 1000}
+        for places in ({"selected": [None, str(path)]}, {"folders": [None, str(folder)]}, {"known": [str(TMP)]}):
+            self.assertEqual(self.find(item, **places), ([str(path)], []))
+        self.assertEqual(self.find({**item, "size": 6}, selected=[str(path)]), ([], [path.name]))
+        self.assertEqual(self.find({**item, "modified": 0}, selected=[str(path)]), ([], [path.name]))
+        self.assertEqual(self.find(item), ([], [path.name]))
+
+
 class SavedEdits(unittest.TestCase):
     manual = [{"kind": "cut", "start": 3, "end": 9}]
 
@@ -173,6 +210,18 @@ class WithEngine(unittest.TestCase):
     def test_manual_ranges_win(self):
         self.assertAlmostEqual(self.kept([{"kind": "keep", "start": 60, "end": 150}], before=0, after=0), 7, delta=0.2)
         self.assertAlmostEqual(self.kept([{"kind": "cut", "start": 0, "end": 30}], before=0, after=0), 3, delta=0.2)
+
+
+class WordsAndEffects(WithEngine):
+    def test_words_are_cut_inside_an_effect_range(self):
+        found = [{"start": 0.5, "end": 1.0, "text": "um"}, {"start": 1.0, "end": 2.0, "text": "yes"}]
+        zoom = {"kind": "fx", "start": 0, "end": 60, "fx": [{"name": "volume", "args": ["0.5"]}]}
+        with mock.patch.object(app, "cues", return_value={"cues": found}):
+            plain = self.kept(method="wordcut", words="um", before=0, after=0)
+            self.assertAlmostEqual(plain, 3.5, delta=0.2)
+            self.assertAlmostEqual(self.kept([zoom], method="wordcut", words="um", before=0, after=0), plain, delta=0.05)
+            keep = {"kind": "keep", "start": 0, "end": 60}
+            self.assertAlmostEqual(self.kept([keep], method="wordcut", words="um", before=0, after=0), 4, delta=0.2)
 
 
 def tearDownModule():

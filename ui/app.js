@@ -125,6 +125,7 @@ function addFiles(list) {
 }
 function select(f) {
   cur = f;
+  hearing = heard = null;
   sel = null;
   video.pause();
   $("#empty").hidden = !!f;
@@ -440,9 +441,49 @@ $("#undo").onclick = undo;
 $("#clearmanual").onclick = () => { cur.history.push(cur.manual); cur.manual = []; manualChanged(); };
 
 // ---- Oynatma ----
-function seek(t) { video.currentTime = clampT(t); draw(); }
+// ---- Kesimleri dinleme ----
+const AROUND = 1.5;      // seconds heard on each side of a cut
+let hearing = null;      // {to, back} while one is playing
+let heard = null;        // start of the last cut heard, where "next" continues from
+function cutPoints() {
+  const out = [], c = cur?.chunks || [];
+  for (let i = 0; i < c.length; i++) {
+    if (!isCut(c[i][2])) continue;
+    const first = i;
+    while (i + 1 < c.length && isCut(c[i + 1][2])) i++;
+    if (first > 0 && i < c.length - 1) out.push({ a: c[first][0] / cur.fps, b: c[i][1] / cur.fps });
+  }
+  return out;
+}
+// The moment that is `amount` seconds of kept video away from t
+function keptAway(t, amount, dir) {
+  const c = (cur.chunks || []).filter((x) => !isCut(x[2])).map((x) => [x[0] / cur.fps, x[1] / cur.fps]);
+  if (dir < 0) c.reverse();
+  for (const [a, b] of c) {
+    const from = dir < 0 ? Math.min(b, t) : Math.max(a, t), room = dir < 0 ? from - a : b - from;
+    if (room <= 0) continue;
+    if (room >= amount) return from + dir * amount;
+    amount -= room; t = dir < 0 ? a : b;
+  }
+  return t;
+}
+function hearCut(dir) {
+  if (!cur || cur.kind === "timeline") return;
+  const from = heard ?? video.currentTime, all = cutPoints();
+  const p = dir > 0 ? all.find((x) => x.a > from + 0.001) : all.findLast((x) => x.a < from - 0.001);
+  if (!p) return toast(all.length ? (dir > 0 ? "That was the last cut." : "That was the first cut.") : "There are no cuts inside this video.");
+  heard = p.a;
+  hearing = { to: keptAway(p.b, AROUND, 1), back: p.b };
+  video.currentTime = keptAway(p.a, AROUND, -1);
+  video.play().catch(() => {});
+}
+$("#prevcut").onclick = () => hearCut(-1);
+$("#nextcut").onclick = () => hearCut(1);
+
+function seek(t) { hearing = heard = null; video.currentTime = clampT(t); draw(); }
 function togglePlay() {
   if (!cur) return;
+  hearing = heard = null;
   if (video.paused) video.play().catch(() => {}); else video.pause();
 }
 $("#play").onclick = togglePlay;
@@ -452,8 +493,14 @@ video.onseeked = video.ontimeupdate = () => { showTime(); if (video.paused) draw
 function showTime() { $("#time").textContent = `${clock(video.currentTime)} / ${clock(cur?.duration || 0)}`; }
 function tick() {
   if (video.paused || !cur) return;
+  if (hearing && !video.seeking && video.currentTime >= hearing.to - 0.02) {
+    video.pause();
+    video.currentTime = hearing.back;
+    hearing = null;
+    return;
+  }
   let rate = 1;
-  if ($("#skip").checked && !video.seeking) {
+  if (($("#skip").checked || hearing) && !video.seeking) {
     const c = chunkAt(video.currentTime);
     if (c && isCut(c[2])) {
       const end = c[1] / cur.fps;
@@ -475,6 +522,8 @@ addEventListener("keydown", (e) => {
   if (e.code === "Space" && !e.target.matches("button, summary, input[type=checkbox]")) { e.preventDefault(); togglePlay(); }
   else if (cur && !e.target.matches("input") && e.key === "ArrowLeft") seek(video.currentTime - 1);
   else if (cur && !e.target.matches("input") && e.key === "ArrowRight") seek(video.currentTime + 1);
+  else if (e.key === ",") hearCut(-1);
+  else if (e.key === ".") hearCut(1);
   else if (e.key === "Escape" && sel) { sel = null; draw(); }
   else if (e.key === "Delete" && sel) applyManual("cut", sel.a, sel.b);
 });
@@ -509,6 +558,7 @@ function fillForm() {
   if (st.selectedIndex < 0) { settings.stream = "all"; st.value = "all"; }
   const v = cur?.video;
   $("#reslimit").hidden = !(vid && v && !settings.license && (Math.max(v.w, v.h) > 3200 || Math.min(v.w, v.h) > 1800));
+  tickFillers();
   renderModels();
   renderQuiet();
   $("#license").textContent = settings.license ? settings.license.split("\\").pop() : "Choose license file";
@@ -619,15 +669,42 @@ $("#sample").onclick = guard(async () => {
 });
 
 // ---- Altyazı ----
+const wordList = () => settings.words.split(",").map((w) => w.trim()).filter(Boolean);
+async function loadFillers(f) {
+  let list;
+  try { list = (await api("fillers", { id: f.id })).fillers; } catch { return; } // not one word per line
+  if (f !== cur) return;
+  $("#tofillers").hidden = !list.length;
+  const box = el("div");
+  box.append(...list.map(({ word, count }) => {
+    const label = el("label"), check = el("input");
+    check.type = "checkbox"; check.value = word;
+    check.onchange = () => {
+      const rest = wordList().filter((w) => w.toLowerCase() !== word);
+      settings.words = (check.checked ? [...rest, word] : rest).join(", ");
+      fillForm(); changed();
+    };
+    label.append(check, word, el("small", "", `${count}×`));
+    return label;
+  }));
+  $("#fillers").replaceChildren(el("p", "hint", list.length ? "Filler words in this video:" : "No common filler words in this video."), ...(list.length ? [box] : []));
+  tickFillers();
+}
+function tickFillers() {
+  const on = wordList().map((w) => w.toLowerCase());
+  document.querySelectorAll("#fillers input").forEach((c) => (c.checked = on.includes(c.value)));
+}
+$("#tofillers").onclick = () => { settings.method = "wordcut"; fillForm(); changed(); showTab("cut"); };
 async function loadCues() {
   const f = cur;
-  $("#cues").replaceChildren(); $("#burn").hidden = true;
+  $("#cues").replaceChildren(); $("#burn").hidden = $("#tofillers").hidden = true; $("#fillers").replaceChildren();
   if (!f) { $("#cuesrc").textContent = "Choose a file first."; return; }
   let r;
   try { r = await api("cues", { id: f.id }); } catch (e) { r = { cues: [], source: "", error: e.message }; }
   if (f !== cur) return;
   $("#cuesrc").textContent = r.error || (r.cues.length ? `From ${r.source}. Click a line to go to it.` : "This file has no subtitles.");
   $("#burn").hidden = !r.cues.length || !f.video;
+  if (r.cues.length) loadFillers(f);
   $("#cues").replaceChildren(...r.cues.map((c) => {
     const li = el("li"), go = el("button", "go");
     go.type = "button";
@@ -724,11 +801,20 @@ new EventSource(`/events?t=${BOOT.token}`).onmessage = (e) => {
 
 // ---- Başlangıç ----
 $("#add").onclick = $("#add2").onclick = pickFiles;
+const hasFiles = (e) => e.dataTransfer?.types.includes("Files");
+let dragDepth = 0;
+addEventListener("dragenter", (e) => { if (hasFiles(e)) { dragDepth++; $("#dropzone").hidden = false; } });
+addEventListener("dragleave", (e) => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; $("#dropzone").hidden = true; } });
 addEventListener("dragover", (e) => e.preventDefault());
-addEventListener("drop", (e) => {
+addEventListener("drop", guard(async (e) => {
   e.preventDefault();
-  toast("Files dropped on this window can’t be located. Use “Add files”, or drop them on the app’s own file.");
-});
+  dragDepth = 0; $("#dropzone").hidden = true;
+  const list = [...e.dataTransfer.files].map((f) => ({ name: f.name, size: f.size, modified: f.lastModified }));
+  if (!list.length) return;
+  const { paths, missing } = await api("dropped", { files: list });
+  if (paths.length) await openPaths(paths);
+  if (missing.length) toast(`Couldn’t find where ${missing.join(", ")} is. Open it with “Add files”.`);
+}));
 showTab("cut");
 fillForm();
 renderFx();

@@ -18,15 +18,17 @@ Download `Auto-Editor-UI.exe` from this repository's Releases page and open it. 
 
 ## Using it
 
-**Cut the silences.** Add a video and the timeline shows what stays (yellow) and what goes (dark). Set how loud counts as speech with *Sound threshold*, then press Play to watch it with the cuts applied.
+**Cut the silences.** Drop a video on the window and the timeline shows what stays (yellow) and what goes (dark). Set how loud counts as speech with *Sound threshold*, then press Play to watch it with the cuts applied.
 
 **Correct it by hand.** Drag over a range to cut it, keep it or give it an effect. Double-click a section to flip it. Your edits are saved as you go and come back when you open the same video again, even if you renamed or moved it.
 
 ![A range selected on the timeline, with a menu offering Cut, Keep, Effect and Back to automatic.](docs/select.png)
 
-**Cut words.** Transcribe the video with one word per line, choose *Sound, except these words* in the Cut tab and type the words. Here every "basically" is cut, shown in gray.
+**Cut words.** Transcribe the video with one word per line, choose *Sound, except these words* in the Cut tab and type the words, or tick the filler words the app found, such as "you know" or "basically". It knows common ones in English, Turkish, German, French and Spanish. Here every "basically" is cut, shown in gray.
 
 ![The timeline with two words inside the speech marked gray, to be cut.](docs/words.png)
+
+**Check the cuts.** *Hear next cut* and *Hear previous cut* (keys `.` and `,`) play just the seconds around each cut, with the cut applied.
 
 **Subtitles, effects and export.** Make subtitles on your own computer, add zooms, text or burned-in subtitles, and export a video or a project for Premiere, DaVinci Resolve, Final Cut Pro, Shotcut or Kdenlive.
 
