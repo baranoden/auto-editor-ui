@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto-Editor</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%23211f1c'/><path d='M3 5v6M6 3v10M10 6v4M13 4v8' stroke='%23f0b93a' stroke-width='2'/></svg>">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<aside id="files" aria-label="Files">
+  <button id="add" class="btn">Add files</button>
+  <button id="mic" class="btn">Record microphone</button>
+  <ul id="filelist"></ul>
+  <footer id="credit">
+    <span>Engine: <a href="https://github.com/WyattBlue/auto-editor" target="_blank" rel="noopener">auto-editor</a> <span id="ver"></span></span>
+    <span>By <a href="https://github.com/WyattBlue" target="_blank" rel="noopener">WyattBlue</a> and contributors</span>
+    <span>This interface is unofficial.</span>
+  </footer>
+</aside>
+
+<main>
+  <section id="stage">
+    <video id="video" playsinline></video>
+    <div id="empty">
+      <h1>Choose a video to cut its silences</h1>
+      <p>See what gets cut, play it back and correct it here. Your original file is never changed. Powered by <a href="https://github.com/WyattBlue/auto-editor" target="_blank" rel="noopener">WyattBlue/auto-editor</a>.</p>
+      <button id="add2" class="btn primary">Choose files</button>
+    </div>
+    <p id="stagemsg" hidden></p>
+  </section>
+
+  <section id="timeline" hidden>
+    <div class="bar">
+      <button id="play" class="btn" title="Space">Play</button>
+      <span id="time" class="num">0:00 / 0:00</span>
+      <label class="check"><input type="checkbox" id="skip" checked> Play with cuts applied</label>
+      <span class="grow"></span>
+      <span id="stats" class="num" aria-live="polite"></span>
+      <button id="zoomout" class="btn icon" aria-label="Zoom out">−</button>
+      <button id="zoomin" class="btn icon" aria-label="Zoom in">+</button>
+    </div>
+    <div id="wave">
+      <canvas id="canvas"></canvas>
+      <div id="wavemsg" hidden></div>
+      <div id="selmenu" hidden>
+        <button data-kind="cut" class="btn">Cut</button>
+        <button data-kind="keep" class="btn">Keep</button>
+        <button data-kind="fx" class="btn">Effect</button>
+        <button data-kind="clear" class="btn">Back to automatic</button>
+      </div>
+    </div>
+    <input id="scroll" type="range" min="0" max="1" step="any" value="0" aria-label="Scroll the timeline">
+    <div class="bar foot">
+      <span>Drag to select a range. Double-click a section to cut it or bring it back.</span>
+      <span class="grow"></span>
+      <button id="undo" class="link" hidden>Undo</button>
+      <button id="clearmanual" class="link" hidden>Clear manual edits</button>
+    </div>
+  </section>
+</main>
+
+<aside id="panel" aria-label="Settings">
+  <div id="tabs" role="tablist">
+    <button role="tab" data-tab="cut">Cut</button><button role="tab" data-tab="fx">Effects</button><button role="tab" data-tab="trans">Transition</button><button role="tab" data-tab="subs">Subtitles</button><button role="tab" data-tab="out">Output</button>
+  </div>
+  <form id="form" autocomplete="off">
+  <div data-pane="cut">
+    <fieldset><legend>What to keep</legend>
+<label class="field"><span>Method</span><select name="method"><option value="audio">Parts with sound</option><option value="motion">Parts with motion</option><option value="both">Parts with sound or motion</option><option value="wordcut">Sound, except these words</option><option value="wordkeep">Only where these words are said</option><option value="subtitle">Parts with subtitles</option><option value="black">Parts that aren’t black</option><option value="all">Everything (I’ll cut by hand)</option><option value="none">Nothing (I’ll pick by hand)</option><option value="custom">My own expression (--edit)</option></select></label>
+<label class="field" data-show="wordcut wordkeep"><span>Words</span><input type="text" name="words" spellcheck="false" placeholder="um, uh, like"></label>
+<p class="hint" data-show="wordcut">Needs subtitles with one word per line. With music or noise behind the speech, play the result first: some words may be cut a little early or late.</p>
+<p class="hint" data-show="wordkeep subtitle">Uses the video’s subtitles. If it has none, transcribe it in the Subtitles tab.</p>
+<label class="field" data-show="custom"><span>Expression</span><input type="text" name="expr" spellcheck="false" placeholder="(or audio:-24dB motion:0.02)"></label>
+<label class="field" id="streamrow"><span>Audio track</span><select name="stream"><option value="all">All</option></select></label>
+<label class="row" data-show="audio both wordcut"><span>Sound threshold</span><output></output><input type="range" name="threshold" min="0.5" max="30" step="0.5" data-unit="%"></label>
+<p class="hint" id="quiet" hidden>This recording is quiet, so speech may get cut. <button type="button" id="usequiet" class="link"></button></p>
+<label class="row" data-show="motion both"><span>Motion threshold</span><output></output><input type="range" name="motion" min="0.5" max="30" step="0.5" data-unit="%"></label>
+<label class="row" data-show="black"><span>Counts as black at</span><output></output><input type="range" name="black" min="50" max="100" step="1" data-unit="%"></label>
+<label class="row"><span>Padding before</span><output></output><input type="range" name="before" min="0" max="2" step="0.05" data-unit=" s"></label>
+<label class="row"><span>Padding after</span><output></output><input type="range" name="after" min="0" max="2" step="0.05" data-unit=" s"></label>
+<details><summary>Short sections</summary>
+<label class="row"><span>Don’t cut silences shorter than</span><output></output><input type="range" name="mincut" min="0" max="3" step="0.05" data-unit=" s"></label>
+<label class="row"><span>Drop sounds shorter than</span><output></output><input type="range" name="minclip" min="0" max="3" step="0.05" data-unit=" s"></label>
+</details></fieldset>
+<fieldset><legend>Silent parts</legend>
+<label class="field"><span>Action</span><select name="silent"><option value="cut">Cut</option><option value="speed">Change speed</option><option value="nil">Leave as is</option></select></label>
+<label class="row" data-silent="speed"><span>Speed</span><output></output><input type="range" name="silentSpeed" min="1.5" max="20" step="0.5" data-unit="×"></label>
+</fieldset>
+<fieldset><legend>Kept parts</legend>
+<label class="field"><span>Action</span><select name="active"><option value="nil">Leave as is</option><option value="speed">Change speed</option><option value="cut">Cut (reverse the edit)</option></select></label>
+<label class="row" data-active="speed"><span>Speed</span><output></output><input type="range" name="activeSpeed" min="0.5" max="3" step="0.05" data-unit="×"></label>
+<label class="check" id="taperow"><input type="checkbox" name="tape"> Let pitch change with speed</label>
+</fieldset>
+  </div>
+  <div data-pane="fx">
+    <p class="hint">Effects don’t show in the player; they are applied on export. Render a 10-second sample to see them.</p>
+    <button type="button" id="sample" class="btn">Sample 10 s from here</button>
+    <fieldset><legend>On kept parts</legend><div class="chain" data-chain="fxActive"></div></fieldset>
+    <fieldset><legend>On silent parts</legend><p class="hint" id="silentcut">Silent parts are being cut, so these have no effect.</p><div class="chain" data-chain="fxSilent"></div></fieldset>
+    <fieldset><legend>On ranges you select</legend><p class="hint" id="nofx">Select a range on the timeline and press “Effect”.</p><div id="fxranges"></div></fieldset>
+    <fieldset><legend>Extra rules</legend><p class="hint">Add effects wherever a condition matches. For example, audio:-12dB matches only the loudest parts.</p><div id="rules"></div><button type="button" id="addrule" class="btn">Add rule</button></fieldset>
+  </div>
+  <div data-pane="trans"><fieldset><legend>Transitions at cuts</legend>
+<label class="field"><span>Type</span><select name="transition"><option value="">None</option><optgroup label="Dissolve"><option>dissolve</option><option>additive-dissolve</option><option>blur-dissolve</option><option>burn-alpha</option><option>dip-to-black</option><option>dip-to-color</option><option>dip-to-white</option><option>film-dissolve</option><option>luma-fade</option><option>morph-cut</option><option>mosaic</option></optgroup><optgroup label="Animation"><option>block-motion</option><option>flip-motion</option><option>fold-motion</option><option>pop-motion</option><option>pull-motion</option><option>spin-motion</option><option>spring-motion</option><option>travel-motion</option></optgroup><optgroup label="Grunge and distort"><option>chaos</option><option>earthquake</option><option>flicker</option><option>glass</option><option>glitch</option><option>grunge</option><option>kaleidoscope</option><option>liquid-distortion</option><option>tv-power</option><option>vhs-damage</option></optgroup><optgroup label="Lights and blurs"><option>burn-chroma</option><option>chroma-leak</option><option>cross-zoom</option><option>directional-blur</option><option>flare</option><option>flash</option><option>glow</option><option>lens-blur</option><option>light-leak</option><option>light-sweep</option><option>phosphor</option><option>radial-blur</option><option>ray</option><option>solarize</option><option>stripe</option><option>zoom-blur</option></optgroup><optgroup label="Slide"><option>3d-roll</option><option>film-roll</option><option>push</option><option>roll</option><option>slide</option><option>split</option><option>stretch</option><option>whip</option></optgroup><optgroup label="Smart tools"><option>motion-camera</option><option>motion-tween</option><option>shape-dissolve</option><option>shape-flow</option></optgroup><optgroup label="Text"><option>text-animator</option><option>typewriter</option></optgroup><optgroup label="Transformers"><option>3d-spin</option><option>3d-spinback</option><option>frame</option><option>louver</option><option>mirror</option><option>page-peel</option><option>slice</option><option>wave</option></optgroup><optgroup label="Wipe"><option>clock-wipe</option><option>linear-wipe</option><option>neon-wipe</option><option>panel-wipe</option><option>plateau-wipe</option><option>radial-wipe</option><option>soft-wipe</option><option>star-wipe</option><option>stretch-wipe</option></optgroup><optgroup label="Immersive video"><option>vr-chroma-leaks</option><option>vr-gradient-wipe</option><option>vr-iris-wipe</option><option>vr-light-leaks</option><option>vr-light-rays</option><option>vr-mobius-zoom</option><option>vr-random-blocks</option><option>vr-spherical-blur</option></optgroup><optgroup label="Legacy"><option>additive-dissolve-legacy</option><option>barn-doors</option><option>center-split</option><option>clock-wipe-legacy</option><option>cross-dissolve-legacy</option><option>cross-zoom-legacy</option><option>dip-to-black-legacy</option><option>dip-to-white-legacy</option><option>film-dissolve-legacy</option><option>inset</option><option>iris-box</option><option>iris-cross</option><option>iris-diamond</option><option>iris-round</option><option>non-additive-dissolve</option><option>push-legacy</option><option>radial-wipe-legacy</option><option>slide-legacy</option><option>split-legacy</option><option>whip-legacy</option><option>wipe</option></optgroup><optgroup label="Obsolete"><option>band-slide</option><option>checker-wipe</option><option>cube-spin</option><option>flip-over</option><option>gradient-wipe</option><option>page-peel-obsolete</option><option>page-turn</option><option>venetian-blinds</option></optgroup><optgroup label="Audio only"><option>constant-power</option><option>exponential-fade</option></optgroup></select></label>
+<div id="transopts"><label class="row"><span>Duration</span><output></output><input type="range" name="transDur" min="0.1" max="3" step="0.05" data-unit=" s"></label>
+<label class="row"><span>Only if at least this much was cut</span><output></output><input type="range" name="transMin" min="0" max="5" step="0.1" data-unit=" s"></label>
+</div><p class="hint">Transitions borrow from the footage that was cut, so short cuts get shorter transitions. They are also added at the start and end. Only the .otio export carries every type into Premiere.</p></fieldset></div>
+  <div data-pane="subs">
+    <fieldset><legend>Transcribe speech</legend>
+    <p class="hint">Optional. Turns speech into subtitles on your computer, with <a href="https://github.com/ggml-org/whisper.cpp" target="_blank" rel="noopener">Whisper</a>. Larger models are more accurate and slower.</p>
+    <label class="field"><span>Model</span><select id="whmodel"></select></label>
+    <div id="getmodel"><button type="button" id="download" class="btn"></button><p class="hint">One download from huggingface.co. After that it works offline.</p></div>
+    <button type="button" id="deletemodel" class="link" hidden>Delete this download</button>
+<label class="field"><span>Language</span><select name="whLang"><option value="auto">Automatic</option><option value="tr">Turkish</option><option value="en">English</option><option value="de">German</option><option value="fr">French</option><option value="es">Spanish</option><option value="ar">Arabic</option><option value="ru">Russian</option><option value="ja">Japanese</option></select></label>
+<p class="hint">Picking the language is much faster than Automatic.</p>
+<label class="field"><span>Vocabulary</span><input type="text" name="whPrompt" spellcheck="false" placeholder="Names, jargon"></label>
+<label class="check"><input type="checkbox" name="whSplit"> One word per line (for cutting words)</label>
+<label class="check"><input type="checkbox" name="whTranslate"> Translate to English</label>
+    <button type="button" id="transcribe" class="btn">Transcribe</button>
+    </fieldset>
+    <fieldset><legend>Subtitles</legend><p class="hint" id="cuesrc"></p><button type="button" id="burn" class="btn" hidden>Burn into video</button><ol id="cues"></ol></fieldset>
+  </div>
+  <div data-pane="out"><fieldset><legend>Output</legend>
+<label class="field"><span>Type</span><select name="export"><option value="video">Video file</option><option value="clips">Each section as its own file</option>
+<optgroup label="Export to an editor"><option value="premiere">Premiere Pro (.xml)</option><option value="premiere-otio">Premiere Pro, with transitions (.otio)</option><option value="resolve">DaVinci Resolve (.fcpxml)</option><option value="resolve-fcp7">DaVinci Resolve, legacy (.xml)</option><option value="final-cut-pro">Final Cut Pro (.fcpxml)</option><option value="shotcut">Shotcut (.mlt)</option><option value="kdenlive">Kdenlive (.kdenlive)</option><option value="edl">EDL, CMX 3600 (.edl)</option></optgroup>
+<optgroup label="Audio only"><option value="mp3">MP3</option><option value="wav">WAV</option></optgroup>
+<optgroup label="auto-editor timeline"><option value="v3">v3</option><option value="v2">v2</option><option value="v1">v1</option></optgroup></select></label>
+<label class="field" data-export="premiere resolve final-cut-pro"><span>Name</span><input type="text" name="tlname" spellcheck="false" placeholder="Auto-Editor Media Group"></label>
+<label class="field" data-export="video clips"><span>Quality</span><select name="quality"><option value="auto">Close to source</option><option value="high">High (larger file)</option><option value="small">Small file</option><option value="crf">Constant quality (CRF)</option></select></label>
+<label class="row" id="crfrow"><span>CRF (lower is better)</span><output></output><input type="range" name="crf" min="0" max="51" step="1" data-unit=""></label>
+<label class="field" data-export="video clips"><span>Encoder</span><select name="codec"><option value="auto">Automatic</option><option value="h264">H.264 (CPU)</option><option value="h264_nvenc">H.264 (NVIDIA, fast)</option><option value="hevc_nvenc">HEVC (NVIDIA, fast)</option></select></label>
+<label class="field" data-export="video clips mp3 wav"><span>Loudness</span><select name="normalize"><option value="">Don’t change</option><option value="ebu">Normalize (EBU R128)</option><option value="peak">Normalize to peak</option></select></label>
+<label class="row" id="lufsrow"><span>Target</span><output></output><input type="range" name="lufs" min="-30" max="-8" step="1" data-unit=" LUFS"></label>
+<label class="row" id="peakrow"><span>Peak</span><output></output><input type="range" name="peak" min="-12" max="0" step="0.5" data-unit=" dB"></label>
+<div class="field"><span>Folder</span><div class="dir"><button type="button" id="outdir" class="btn ell"></button><button type="button" id="outdirclear" class="link" hidden>Reset</button></div></div>
+<p class="hint" id="reslimit" hidden>Without a license, auto-editor renders at most 3200×1800, so this video will be scaled down.</p>
+<details><summary>Advanced</summary>
+<label class="field" data-export="video clips"><span>Preset</span><select name="preset"><option value="">Default</option><option value="ultrafast">ultrafast</option><option value="fast">fast</option><option value="medium">medium</option><option value="slow">slow</option></select></label>
+<label class="row" data-export="video clips"><span>Scale</span><output></output><input type="range" name="scale" min="0.25" max="2" step="0.05" data-unit="×"></label>
+<label class="field" data-export="video clips"><span>Resolution</span><input type="text" name="resolution" spellcheck="false" placeholder="1080,1920"></label>
+<label class="field"><span>Frame rate</span><input type="text" name="fps" spellcheck="false" placeholder="Same as source"></label>
+<label class="field" data-export="video clips"><span>Background</span><input type="color" name="bg"></label>
+<label class="field" data-export="video clips mp3"><span>Audio kbit/s</span><input type="text" name="audioBitrate" spellcheck="false" placeholder="Automatic"></label>
+<label class="check" id="mixrow"><input type="checkbox" name="mix"> Mix audio tracks together</label>
+<div class="field"><span>License</span><div class="dir"><button type="button" id="license" class="btn ell"></button><button type="button" id="licenseclear" class="link" hidden>Remove</button></div></div>
+<label class="field"><span>Extra options</span><input type="text" name="extra" spellcheck="false" placeholder="--no-faststart"></label>
+<button type="button" id="clearcache" class="link">Clear analysis cache</button></details>
+<details><summary>Terminal command</summary><pre id="command"></pre><button type="button" id="copy" class="link">Copy command</button></details>
+</fieldset></div>
+    <button type="button" id="reset" class="link">Reset all settings</button>
+  </form>
+  <div id="exportbox">
+    <ul id="jobs"></ul>
+    <button id="export" class="btn primary" disabled>Export</button>
+    <button id="exportall" class="btn" hidden></button>
+  </div>
+</aside>
+<div id="toast" role="alert" hidden></div>
+<script>const BOOT = /*BOOT*/null;</script>
+<script src="/app.js"></script>
+</body>
+</html>
