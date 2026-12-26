@@ -1,10 +1,10 @@
 # Auto-Editor UI
 
-A local interface for [**auto-editor**](https://github.com/WyattBlue/auto-editor).
+A Windows interface for [**auto-editor**](https://github.com/WyattBlue/auto-editor), which cuts the silences out of videos. See what gets cut, play it back and correct it by hand before you export. Your original file is never changed.
 
-## Credit
+**[Download Auto-Editor-UI.exe](https://github.com/baranoden/auto-editor-ui/releases/latest/download/Auto-Editor-UI.exe)**
 
-All cutting, analysis, effects, transitions, transcription and exporting is done by **[WyattBlue/auto-editor](https://github.com/WyattBlue/auto-editor)**, made by [WyattBlue](https://github.com/WyattBlue) and contributors and released into the public domain (Unlicense). This project is an unofficial window on top of it. Its features follow that repository's docs and `skills/` folder.
+![A 38-second video open in the app. The timeline below it shows speech in yellow and the silences that will be cut in black, for a result of 21 seconds.](docs/overview.png)
 
 ## Installing
 
@@ -14,6 +14,28 @@ Download `Auto-Editor-UI.exe` from this repository's Releases page and open it. 
 - On first use it downloads auto-editor (44 MB) from [its author's release page](https://github.com/WyattBlue/auto-editor/releases) and checks it.
 - You can drop a video on the file to open it. Closing the window stops the program.
 - To update, replace the file with a newer one. auto-editor, speech models and settings live in `%LOCALAPPDATA%\Auto-Editor UI`; delete that folder too if you stop using the app.
+
+## Using it
+
+**Cut the silences.** Add a video and the timeline shows what stays (yellow) and what goes (dark). Set how loud counts as speech with *Sound threshold*, then press Play to watch it with the cuts applied.
+
+**Correct it by hand.** Drag over a range to cut it, keep it or give it an effect. Double-click a section to flip it.
+
+![A range selected on the timeline, with a menu offering Cut, Keep, Effect and Back to automatic.](docs/select.png)
+
+**Cut words.** Transcribe the video with one word per line, choose *Sound, except these words* in the Cut tab and type the words. Here every "basically" is cut, shown in gray.
+
+![The timeline with two words inside the speech marked gray, to be cut.](docs/words.png)
+
+**Subtitles, effects and export.** Make subtitles on your own computer, add zooms, text or burned-in subtitles, and export a video or a project for Premiere, DaVinci Resolve, Final Cut Pro, Shotcut or Kdenlive.
+
+| Subtitles | Effects | Output |
+|---|---|---|
+| ![Subtitles tab with the speech model, the language and the list of words.](docs/subtitles.png) | ![Effects tab with burned-in subtitles added to the kept parts.](docs/effects.png) | ![Output tab set to a DaVinci Resolve project.](docs/output.png) |
+
+## Credit
+
+All cutting, analysis, effects, transitions, transcription and exporting is done by **[WyattBlue/auto-editor](https://github.com/WyattBlue/auto-editor)**, made by [WyattBlue](https://github.com/WyattBlue) and contributors and released into the public domain (Unlicense). This project is an unofficial window on top of it. Its features follow that repository's docs and `skills/` folder.
 
 ## Running from source
 
