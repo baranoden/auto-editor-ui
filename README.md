@@ -4,7 +4,7 @@ A Windows interface for [**auto-editor**](https://github.com/WyattBlue/auto-edit
 
 **[Download Auto-Editor-UI.exe](https://github.com/baranoden/auto-editor-ui/releases/latest/download/Auto-Editor-UI.exe)**
 
-![A 38-second video open in the app. The timeline below it shows speech in yellow and the silences that will be cut in black, for a result of 21 seconds.](docs/overview.png)
+![The app marks the silences in a 38-second video, plays it back skipping them, and a section is then selected and cut by hand. The result is 19 seconds long.](docs/demo.gif)
 
 ## Installing
 
