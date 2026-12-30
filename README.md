@@ -1,10 +1,15 @@
 # Auto-Editor UI
 
-A Windows interface for [**auto-editor**](https://github.com/WyattBlue/auto-editor), which cuts the silences out of videos. See what gets cut, play it back and correct it by hand before you export. Your original file is never changed.
+A free Windows app (GUI) that removes silences and filler words from videos. It is an unofficial interface for the command-line tool [**auto-editor**](https://github.com/WyattBlue/auto-editor). See what gets cut, play it back and correct it by hand before you export. Your original file is never changed.
 
 **[Download Auto-Editor-UI.exe](https://github.com/baranoden/auto-editor-ui/releases/latest/download/Auto-Editor-UI.exe)**
 
 ![The app marks the silences in a 38-second video, plays it back skipping them, and a section is then selected and cut by hand. The result is 19 seconds long.](docs/demo.gif)
+
+- **Good for** talking-head videos, tutorials, lectures, podcasts and screen recordings: anything with pauses to cut.
+- **Runs on your computer.** Videos are never uploaded, and there is no account or watermark.
+- **Exports** a finished video or audio file, or a project for Premiere Pro, DaVinci Resolve, Final Cut Pro, Shotcut or Kdenlive.
+- **Windows 10 and 11 only.** On macOS or Linux, use [auto-editor](https://github.com/WyattBlue/auto-editor) itself from the command line.
 
 ## Installing
 
@@ -35,6 +40,20 @@ Download `Auto-Editor-UI.exe` from this repository's Releases page and open it. 
 | Subtitles | Effects | Output |
 |---|---|---|
 | ![Subtitles tab with the speech model, the language and the list of words.](docs/subtitles.png) | ![Effects tab with burned-in subtitles added to the kept parts.](docs/effects.png) | ![Output tab set to a DaVinci Resolve project.](docs/output.png) |
+
+## Questions
+
+**How do I remove silences from a video for free?** Open the video in the app, check the timeline, and press Export. The default settings already cut the silent parts.
+
+**Is there a GUI for auto-editor?** Yes, this is one for Windows. It is unofficial, and downloads and runs the original auto-editor.
+
+**Can it remove "um", "you know" and other filler words?** Yes, once the video is transcribed, which also happens on your computer. Sounds like "um" are often missing from the transcript, and those can't be found. With music or noise behind the speech, some words may be cut a little early or late, so listen to the cuts first.
+
+**Can I finish the edit in Premiere Pro or DaVinci Resolve?** Yes. Choose the program under Output > Type, and the cuts are exported as a project instead of a finished video.
+
+**Does it work offline?** Yes, after the first use has downloaded auto-editor and, if you want transcription, a speech model.
+
+**Can I use it from a script or an AI agent?** Use [auto-editor](https://github.com/WyattBlue/auto-editor) directly for that. It is a command-line tool, and its `skills/` folder is written for agents. The Output tab here shows the matching command for your settings.
 
 ## Credit
 
